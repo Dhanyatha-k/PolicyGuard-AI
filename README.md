@@ -46,8 +46,10 @@ PolicyGuard AI combines:
 
 - a **text + image (meme) classifier** ("ALIGN", a Hate-CLIPper-style head on frozen CLIP ViT-L/14 features),
 - a **video anomaly classifier** (a Graph Attention Network over sampled video frames, trained on UCF-Crime),
-- a **unified multi-task text model** for threats and hate speech (training in progress),
-- a **FastAPI backend** and a **browser dashboard** that show each model's output separately,
+- a **unified multi-task text model** for threats and hate speech (trained on ThreatCore + Measuring Hate Speech),
+- **OCR of on-screen text in videos** with the Windows built-in OCR engine, routed to the text model,
+- a provisional **video + text scoring layer** ("Option A") that gives a verdict and ranking scores,
+- a **FastAPI backend** and a **browser dashboard**,
 - explainability, policy-mapping and graph-building modules from the original CHEM design.
 
 ## 2. Problem statement
@@ -75,15 +77,21 @@ Implemented and working:
 
 - **Text + image analysis** with the ALIGN 3-seed ensemble (served by the web app).
 - **Video analysis** with the baseline Video GAT (served by the web app).
+- **Text analysis** (typed text, or text read from a video) with the unified text model (served by the web app).
+- **Video OCR** (`chem_app/prep_text_video/ocr_windows.py` + `ocr_windows.ps1`): frames sampled with OpenCV,
+  read with the Windows built-in OCR engine (`Windows.Media.Ocr`), merged into timed text segments.
+- **Video + text scoring** (`chem_app/review_score_v4.py`, "Option A"): verdict from the models' own decisions,
+  plus a Video GAT score, a Text Severity Score and a Combined Risk Ranking Score (all /100).
 - **FastAPI backend** (`chem_app/api/main.py`) with health, model-status and analysis endpoints.
 - **Web dashboard** (`chem_app/frontend/`) served by the backend.
-- **Decision layer** (`chem_app/decision.py`): one report object, OR rule across models, scores never averaged.
+- **Decision layer** (`chem_app/decision.py`): one report object, OR rule across models, probabilities never averaged.
 - **Reproducible evaluation protocol** (`chem_eval/protocol.py`) and a results log (`CHEM_results_log.md`).
-- **Frame extraction for future OCR** (`chem_app/prep_text_video/frame_extractor.py`, OpenCV only).
 
 Implemented as code but **not connected** to the web app:
 
-- Provisional text-video fusion rule (`chem_app/prep_text_video/text_video_fusion.py`).
+- Earlier scoring versions kept for reference: `chem_app/review_score.py`, `review_score_v2.py`, `review_score_v3.py`.
+- First provisional text-video OR rule (`chem_app/prep_text_video/text_video_fusion.py`), superseded by
+  `text_video_fusion_v2.py` and the Option A scoring.
 - Original CHEM pipeline: encoders, Content Composition Graph builder, harm pattern library,
   SHAP / GNNExplainer explainability, legacy API (`api/app.py`) and legacy UI (`static/index.html`).
 - Qwen2-VL-2B LoRA fine-tuning scripts for Kaggle (`chem_vlm/`).
@@ -100,24 +108,22 @@ In progress / planned: see [section 18](#18-implementation-status-and-known-limi
                     +---------------------v---------------------+
                     |   FastAPI backend: chem_app/api/main.py   |
                     +----+----------------+----------------+----+
-                         |                |                |
-          text + image   |         video  |         audio  |  (no model: returns 501)
-                         v                v
-     chem_app/inference/align_inference.py   chem_app/inference/video_gat_inference.py
-     CLIP ViT-L/14 (frozen) -> text & image   16 frames -> encoders/video_encoder.py
-     embeddings -> Hate-CLIPper "align" head  -> graph/graph_builder.py -> GAT
-     (3 seeds, mean prob, threshold 0.15)      (model/gat_model_pre_v7.py, thr 0.23)
-                         |                |
-                         +-------+--------+
-                                 v
-                    chem_app/decision.py  (per-model results + OR rule -> report)
-                                 v
-                         JSON report -> dashboard
-
-  Not yet connected:
-    chem_text/  unified text model (threat + hate speech heads)   [training in progress]
-    chem_app/prep_text_video/frame_extractor.py -> (future OCR) -> text model
-    chem_app/prep_text_video/text_video_fusion.py  (provisional OR rule)
+                         |                    |                         |
+          text + image   |   text only        |   video                 |  audio: no model (501)
+                         v                    v                         v
+     ALIGN                        Unified text model         Video GAT (16 frames -> video_encoder
+     align_inference.py           text_model_inference.py    -> graph_builder -> GAT, thr 0.23)
+     CLIP ViT-L/14 (frozen)       toxic-bert + roberta-base   video_gat_inference.py
+     -> Hate-CLIPper "align"      features -> multi-task MLP        |
+        head, 3 seeds, thr 0.15   (3 seeds, per-head thresholds)    +--> OCR: frames (OpenCV, 1 fps)
+                         |                    ^                     |    -> Windows built-in OCR
+                         |                    +---------------------+    -> text segments -> text model
+                         |                    |                         |
+                         v                    v                         v
+                    chem_app/decision.py  +  chem_app/review_score_v4.py ("Option A")
+                    per-model results, verdict from model decisions, ranking scores
+                                          v
+                                 JSON report -> dashboard
 ```
 
 ## 6. Project workflow
@@ -135,15 +141,18 @@ In progress / planned: see [section 18](#18-implementation-status-and-known-limi
 5. **Serving.** `chem_app` loads the chosen checkpoints read-only and serves them over FastAPI.
 6. **Decision and explanation.** `chem_app/decision.py` builds one report with each model's
    probability, threshold and prediction, plus the overall verdict (HARMFUL if any model flags).
+   For video + text, `chem_app/review_score_v4.py` adds the ranking scores described in section 7.
 
 ## 7. Modalities
 
 ### Text analysis
-- **Served today:** text is analysed together with an image by ALIGN. **Text alone is not analysed**
-  by the web app (it returns `not_analyzed`), because no text-only model is connected yet.
-- **In progress:** the unified multi-task text model (`chem_text/`) trained on ThreatCore and
-  Measuring Hate Speech, with heads for threat type (non / implicit / explicit), five hate-speech
-  dimensions (hate, insult, humiliate, violence, dehumanize), a hate-speech score, and target groups.
+- **Text + image:** analysed together by ALIGN.
+- **Text alone, or text read from a video:** analysed by the unified multi-task text model
+  (`chem_app/inference/text_model_inference.py`, trained by `chem_text/`), with heads for threat type
+  (non / implicit / explicit), five hate-speech dimensions (hate, insult, humiliate, violence,
+  dehumanize), a hate-speech severity score, and target groups (context only; a target alone is not harm).
+  The text model says HARMFUL_LANGUAGE when any category crosses its own threshold or the threat
+  head's top class is a threat.
 - A capitalization-based "text policy rule" exists in `chem_app/decision.py` but is **disabled**
   (`TEXT_POLICY_RULE_ENABLED = False` in `chem_app/config.py`). It is not a model and was never validated.
 
@@ -157,9 +166,15 @@ In progress / planned: see [section 18](#18-implementation-status-and-known-limi
   detector: "anomaly" means a crime/abnormal event of the UCF-Crime type, not every kind of policy harm.
 
 ### OCR and extracted text processing
-- **Prepared, not complete.** `chem_app/prep_text_video/frame_extractor.py` samples video frames at
-  1–2 fps and saves full frames plus a bottom subtitle strip as PNG, ready for OCR.
-- **No OCR engine is installed or integrated yet** (EasyOCR or Tesseract are candidates).
+- **Implemented for videos (Windows only).** `chem_app/prep_text_video/ocr_windows.py` samples frames at
+  1 fps (up to 120 frames) with OpenCV, upscales small frames, and reads them with the **Windows built-in
+  OCR engine** through `ocr_windows.ps1` (`Windows.Media.Ocr`; nothing extra to install on Windows 10/11).
+- Lines that look like real text are kept, repeated frames are merged into timed segments, and the text
+  is lowercased (`OCR_LOWERCASE = True` in `chem_app/config.py`; this choice is still under review).
+- The segments go to the unified text model. If OCR finds no text, the text modality is reported as
+  unavailable for that video, never as SAFE.
+- OCR on images (memes) is not used: ALIGN takes the caption as typed text.
+- On Linux / macOS this OCR path is not available.
 
 ### Audio
 - **No trained audio model exists.** `encoders/audio_encoder.py` is a heuristic from the original CHEM
@@ -169,10 +184,23 @@ In progress / planned: see [section 18](#18-implementation-status-and-known-limi
 - The web app runs each available model separately and reports each result with its own threshold.
 - **Overall verdict = HARMFUL if any model's prediction is HARMFUL** (OR rule). Probabilities from
   different models are **never averaged**, because they measure different things.
-- `chem_app/prep_text_video/text_video_fusion.py` contains a **provisional, unconnected** text-video
-  OR rule with outcomes `FLAG_FOR_REVIEW` / `NO_SIGNAL_FIRED` / `NOT_ANALYZED`. It is not trained or
-  validated (no paired, labelled text-video data exists in this project).
-- No trained cross-modal fusion model exists yet.
+- **Video + text ("Option A", `chem_app/review_score_v4.py`), provisional:**
+  - **Verdict** comes only from the models' own decisions: HARMFUL if the Video GAT says ANOMALY
+    (P(anomaly) ≥ 0.23) or the text model says HARMFUL_LANGUAGE; SAFE if every model that ran stayed
+    below its threshold; NOT ANALYSED if nothing ran.
+  - **Video score V** (/100): the threshold 0.23 maps to 50 (p < 0.23 → 50·p/0.23; otherwise
+    50 + 50·(p − 0.23)/0.77).
+  - **Text Severity Score T** (/100): if harmful language is detected, T = 50 + 50·severity, where
+    severity is the larger of the hate-severity percentile (against model-flagged MHS train comments,
+    `chem_app/text_severity_reference_v1.json`) and threat explicitness P(explicit)/(P(implicit)+P(explicit));
+    otherwise the strongest threshold-normalised category confidence, capped at 49.9.
+  - **Combined Risk Ranking Score** C = 0.70·max(V, T) + 0.30·min(V, T); if one modality is missing,
+    C is the available score. It is for **ranking only**: heuristic, not calibrated, not validated and
+    not a probability of harm. A HARMFUL verdict with C < 50 is possible by design.
+  - The dashboard shows the verdict and the three scores; the API also returns the calculation under
+    `report.review_score`.
+- No trained cross-modal fusion model exists, and no paired, labelled video + text data exists in this
+  project, so the fusion and scores are unvalidated.
 
 ## 8. Models
 
@@ -194,12 +222,20 @@ In progress / planned: see [section 18](#18-implementation-status-and-known-limi
 - **Threshold:** 0.23.
 - **Inference code:** `chem_app/inference/video_gat_inference.py`.
 
-### Unified text model (in progress)
-- **What it is:** one multi-task MLP on frozen text features (toxic-bert and roberta-base,
-  `chem_text/extract_text_features_v1.py`), trained by `chem_text/train_unified_text_v1.py` /
-  `train_unified_text_v2.py` on ThreatCore + Measuring Hate Speech. Labels a dataset lacks are masked.
-- **Status:** feature extraction and training are **in progress**. No results are reported yet, and it
-  is not connected to the web app.
+### Unified text model
+- **What it is:** one multi-task MLP on frozen text features (toxic-bert mean-pooled hidden state and
+  its 6 logits, plus roberta-base mean-pooled hidden state: 1,542 inputs; `chem_text/extract_text_features_v1.py`),
+  trained by `chem_text/train_unified_text_v2.py` on ThreatCore + Measuring Hate Speech. Labels a dataset
+  lacks are masked, never guessed.
+- **Heads:** threat (non / implicit / explicit, decision = argmax), hate / insult / humiliate / violence /
+  dehumanize (each with its own threshold), hate-speech severity score, and 8 target groups. "Gender-targeted
+  hate" is a derived signal, P(hate) × P(target gender), not a trained label.
+- **Checkpoints:** `unified_mlp_v2_toxic_bert+roberta_base_seed42/43/44.pt` (mean of 3 seeds), stored outside
+  the repository; thresholds were chosen by the trainer on an inner-dev split of train, never on test.
+- **Inference code:** `chem_app/inference/text_model_inference.py` (reproduces the training feature pipeline;
+  parity with the trainer's validation predictions checked by `chem_app/tests/check_text_model_parity.py`).
+- **Status:** connected to the web app. Its validation metrics are not yet recorded in `CHEM_results_log.md`,
+  so none are quoted here.
 
 ### Other models in the code base
 - **Original CHEM GAT** (`model/gat_model.py`, `model/train.py`) over a Content Composition Graph.
@@ -226,11 +262,14 @@ PolicyGuard-AI/
 │   ├── api/main.py            #   FastAPI routes
 │   ├── config.py              #   checkpoint paths, thresholds, limits, feature flags
 │   ├── decision.py            #   final report / OR-rule decision layer
-│   ├── inference/             #   ALIGN and Video GAT inference wrappers, model registry
+│   ├── review_score_v4.py     #   live "Option A" video + text verdict and ranking scores (v1–v3 kept, unused)
+│   ├── fusion_display.py      #   dashboard view for video and/or text-model results
+│   ├── text_severity_reference_v1.json  # severity percentile reference (no dataset text, numbers only)
+│   ├── inference/             #   ALIGN, Video GAT and unified text model inference, model registry
 │   ├── frontend/              #   index.html + assets/app.js + assets/app.css
-│   ├── prep_text_video/       #   frame extractor (for OCR) + provisional text-video fusion (unconnected)
-│   ├── tests/                 #   API smoke test, decision-rule tests
-│   ├── tools/                 #   build UCF validation test videos
+│   ├── prep_text_video/       #   frame extractor, Windows OCR, text-video fusion v1 (unused) and v2
+│   ├── tests/                 #   API smoke test, decision-rule and scoring tests, parity checks
+│   ├── tools/                 #   build UCF test videos, subtitled test video, severity reference
 │   └── README_RUN.md          #   how to run the app
 ├── chem_eval/                 # Hateful Memes protocol, feature extraction, ALIGN training, experiments
 ├── chem_text/                 # Unified text model: feature extraction, training, stress test
@@ -348,7 +387,12 @@ Checkpoints are **not** in the repository. To run the web app you need, in `mode
 - `p3_hateclipper_align_seed42.pt`, `p3_hateclipper_align_seed43.pt`, `p3_hateclipper_align_seed44.pt`
 - `baseline_video_gat.pt` and `video_baseline_results.json`
 
-Get them from the project owner, or re-train them (section 14).
+The unified text model is read from the folder set by `TEXT_MODEL_DIR` in `chem_app/config.py`
+(on the development machine `E:\policy-guard-data\chem_text_unified_v1`): `checkpoints_v2\unified_mlp_v2_toxic_bert+roberta_base_seed42/43/44.pt`
+and `predictions_v2\unified_mlp_v2_toxic_bert+roberta_base_val.pt` (thresholds). It also needs the Hugging Face
+models `unitary/toxic-bert` and `roberta-base` in the local cache (loaded with `local_files_only=True`).
+
+Get them from the project owner, or re-train them (section 14), and adjust the paths in `chem_app/config.py`.
 
 ## 13. Running the backend and frontend
 
@@ -402,7 +446,7 @@ Current app (`chem_app/api/main.py`):
 | GET | `/api/models/status` | Which models are available / loaded |
 | POST | `/api/models/load` | Warm up (load) the models |
 | POST | `/api/analyze/text-image` | Text + image (or image only) through ALIGN |
-| POST | `/api/analyze/video` | Video through the Video GAT |
+| POST | `/api/analyze/video` | Video through the Video GAT (plus OCR and the text model when enabled) |
 | POST | `/api/analyze/audio` | Returns 501: no audio model |
 | POST | `/api/analyze/multimodal` | Any combination; returns per-model results and the overall report |
 | GET | `/` | Dashboard |
@@ -417,6 +461,13 @@ Legacy CHEM API (`api/app.py`, not used by the current dashboard): `GET /`, `GET
 
 # Synthetic tests for the frame extractor and provisional text-video fusion
 .venv\Scripts\python.exe -m chem_app.prep_text_video.tests.test_prep_text_video
+.venv\Scripts\python.exe -m chem_app.prep_text_video.tests.test_fusion_v2
+
+# Option A scoring rules
+.venv\Scripts\python.exe -m chem_app.tests.test_review_score_v4
+
+# Text-model parity with the trainer's validation predictions (needs the text checkpoints)
+.venv\Scripts\python.exe -m chem_app.tests.check_text_model_parity
 
 # Decision-layer tests (needs the checkpoints; uses validation clips)
 .venv\Scripts\python.exe -m chem_app.tests.test_decision_rule --video-safe <normal .avi> --video-harmful <anomaly .avi>
@@ -424,6 +475,11 @@ Legacy CHEM API (`api/app.py`, not used by the current dashboard): `GET /`, `GET
 # API smoke test (start the backend first)
 .venv\Scripts\python.exe -m chem_app.tests.smoke_test_api --video <any .avi/.mp4>
 ```
+
+Latest recorded run (2026-12-10): `test_review_score_v4` 17/17, `test_fusion_v2` 16/16,
+`test_prep_text_video` 26/26, text-model parity passed (max difference 5e-7). The smoke test passes 17/18;
+check 8i still expects text-only input to be "not analysed" and needs updating, because text-only input
+now goes to the text model.
 
 ## 17. Current results
 
@@ -433,7 +489,8 @@ Only verified, recorded numbers are listed. Full details are in `CHEM_results_lo
 |---|---|---|---|---|
 | ALIGN, 3-seed ensemble | Hateful Memes val, protocol v1 (614 memes with images) | 0.15 (val) | **74.1%** | F1 0.658, AUROC 0.799 |
 | Video GAT (baseline) | UCF-Crime val (322 sequences) | 0.23 | **84.5%** | F1 0.849, AUC 0.904 |
-| Unified text model | ThreatCore + MHS | – | in progress | in progress |
+| Unified text model | ThreatCore + MHS val | per head (inner-dev) | not yet recorded | not yet recorded |
+| Option A video + text scores | – | – | not validated | no paired labelled data |
 
 Important context:
 - **ALIGN has not yet been scored on the Hateful Memes test sets** (test_seen / test_unseen are held out).
@@ -443,7 +500,8 @@ Important context:
   fusion MLP 70.4%); experiments E1–E3 did not beat ALIGN.
 - The Video GAT validation clips were reconstructed from frame sequences, and the result is for
   UCF-Crime normal vs anomaly only. `video_baseline_results.json` also records a test accuracy of
-  81.4% (AUC 0.885) from the training run.
+  81.4% (AUC 0.885) from the training run. In a later check it flagged 18.1% of normal validation
+  videos and 87.0% of anomaly videos.
 
 ## 18. Implementation status and known limitations
 
@@ -452,10 +510,10 @@ Important context:
 | ALIGN text + image model | Implemented, served |
 | Video GAT | Implemented, served |
 | FastAPI backend + dashboard | Implemented |
-| Unified text model | Training in progress, not connected |
-| Text-only analysis in the app | Not available yet (returns `not_analyzed`) |
-| OCR | Frame extraction ready; no OCR engine installed |
-| Text-video fusion | Provisional rule written, not connected, not validated |
+| Unified text model | Trained, served (text only and video OCR text) |
+| Text-only analysis in the app | Implemented (unified text model) |
+| OCR | Implemented for videos with Windows built-in OCR; Windows only |
+| Video + text scoring (Option A) | Implemented, provisional, not validated |
 | Audio model | Not implemented (heuristic encoder only) |
 | Trained cross-modal fusion | Not implemented |
 | Capitalization text policy rule | In code, **disabled** |
@@ -464,17 +522,23 @@ Important context:
 Known limitations:
 - ALIGN is a hateful-meme model: it can miss plain text threats (for example a direct threat with a
   neutral image), and CLIP truncates text to 77 tokens while the app accepts up to 2,000 characters.
-- No model outputs fine-grained harm categories yet, so the dashboard shows binary decisions only.
-- The Video GAT detects UCF-Crime-style anomalies, not general policy violations, and was trained on
-  low-resolution 64×64 frames.
+- Text model false positives: the *insult* head fires on 94% of MHS "neutral" texts and 46% of
+  counter-speech, and the threat head uses argmax with no threshold, so short benign text can be flagged
+  (e.g. lowercased OCR of "have a great day everyone" scored 46.8% explicit threat).
+- The Text Severity Score is coarse (strong hate and explicit threats both reach ~100; threat explicitness
+  measures directness, not how severe the threatened harm is).
+- The Video GAT detects UCF-Crime-style anomalies, not general policy violations, was trained on
+  low-resolution 64×64 frames, and flags 18.1% of normal validation videos.
+- Video OCR works only on Windows; audio / speech in videos is not analysed.
 - Hateful Memes is missing 433 images locally; ThreatCore's implicit threats are mostly LLM-generated.
 - Several scripts contain absolute Windows paths from the development machine.
 
 ## 19. Future enhancements
 
-- Finish and evaluate the unified text model, then connect it as the text-only route.
-- Add OCR (EasyOCR or Tesseract) on extracted frames and route the text to the text model.
-- Validate a text-video fusion rule on paired, labelled data before connecting it.
+- Record the unified text model's validation metrics and reduce its false positives (insult head,
+  threat threshold) using validation data only.
+- Decide whether OCR text should stay lowercased; add a cross-platform OCR option.
+- Validate the video + text scoring on paired, labelled data (e.g. MultiHateClip or HateMM).
 - One-time final evaluation of ALIGN on the held-out Hateful Memes test sets.
 - Qwen2-VL-2B LoRA fine-tuning on Kaggle for text + image.
 - Stacking fusion on out-of-fold predictions; probability calibration.
