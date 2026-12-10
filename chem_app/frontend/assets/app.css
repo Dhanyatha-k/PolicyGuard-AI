@@ -82,6 +82,93 @@ textarea:focus{border-color:var(--purple-2);box-shadow:0 0 0 3px var(--purple-so
 .verdict-card{display:flex;align-items:center;gap:18px;border-radius:14px;padding:18px 22px;background:var(--green-soft)}
 .verdict-card.harmful{background:var(--red-soft)}
 .verdict-card.neutral{background:#f0eff6}
+.verdict-card.elevated{background:var(--amber-soft)}
+.verdict-card.elevated .v-icon{color:var(--amber)}
+#verdict-text.elevated{color:var(--amber)}
+#policy-text.elevated{color:var(--amber)}
+/* Fusion V2 panels (added 2026-12-09) */
+.fusion-wide{grid-column:1/-1}
+.fx-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.fx-card.video{border-left:5px solid var(--purple)}
+.fx-card.text{border-left:5px solid #4f7fe0}
+.fx-card.missing{background:#fbfaff}
+.fx-prov{font-size:12px;color:#8a5a0f;background:var(--amber-soft);border-radius:8px;padding:6px 10px;margin-top:10px}
+.tag-elev{background:var(--amber-soft);color:var(--amber)}
+.fx-cats{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.fx-chip{background:var(--red-soft);color:var(--red);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+.fx-chip.ok{background:var(--green-soft);color:var(--green)}
+.fx-seg{display:grid;grid-template-columns:84px 1fr auto;gap:10px;font-size:12.5px;padding:6px 0;border-top:1px dashed var(--line)}
+.fx-seg .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.fx-seg .q{color:var(--navy)}
+.fx-list{margin:6px 0 0 18px;padding:0;font-size:12.5px;color:var(--text)}
+/* Provisional review score (2026-12-10) */
+.fx-card.score{border:2px solid var(--line2,#d9d6ec);background:#fdfcff}
+.fx-score-top{display:flex;align-items:center;gap:22px}
+.fx-score-num{font-size:56px;font-weight:800;line-height:1}
+.fx-score-num span{font-size:20px;font-weight:600;color:var(--muted);margin-left:2px}
+.fx-score-verdict{font-size:24px;font-weight:800;letter-spacing:.3px}
+.fx-bands{position:relative;display:grid;grid-template-columns:24% 16% 30% 30%;height:22px;margin:16px 0 4px;border-radius:8px;overflow:visible;font-size:10.5px;font-weight:700}
+.fx-bands .b{display:flex;align-items:center;justify-content:center;color:#fff}
+.fx-bands .low{background:#9aa0bb;border-radius:8px 0 0 8px}.fx-bands .gap{background:#e8e6f1}
+.fx-bands .mod{background:#e0a145}.fx-bands .high{background:#d6334b;border-radius:0 8px 8px 0}
+.fx-bands .marker{position:absolute;top:-6px;bottom:-6px;width:4px;margin-left:-2px;background:var(--navy);border-radius:2px}
+.fx-kind{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;margin:4px 6px 4px 0}
+.k-review{background:#ece7ff;color:#5b3fd9}.k-anom{background:var(--amber-soft);color:var(--amber)}
+.k-lang{background:#e4ecfd;color:#2f5fc4}.k-conf{background:#eceff3;color:#55607a}
+.fx-legend{margin-top:10px}
+.fx-sub-score{display:grid;grid-template-columns:190px 1fr 80px;gap:4px 12px;align-items:center;margin:10px 0 2px}
+.fx-sub-score .mc-sub{grid-column:1/-1;margin-top:0}
+.fx-sub-score b{text-align:right;color:var(--navy)}
+/* Provisional Multimodal Risk Score panel (2026-12-10) */
+#policy-text.safe{color:var(--green)}
+.sc-panel{padding:20px 22px}
+.sc-label{font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#5b3fd9}
+.sc-top{display:flex;align-items:center;gap:24px;margin-top:10px;padding:16px 20px;border-radius:12px;background:#f3f2f8;border-left:6px solid var(--muted)}
+.sc-top.harmful{background:var(--red-soft);border-left-color:var(--red)}
+.sc-top.safe{background:var(--green-soft);border-left-color:var(--green)}
+.sc-num{font-size:60px;font-weight:800;line-height:1;color:var(--navy);font-variant-numeric:tabular-nums}
+.sc-top.harmful .sc-num{color:var(--red)} .sc-top.safe .sc-num{color:var(--green)}
+.sc-num span{font-size:20px;font-weight:600;color:var(--muted);margin-left:3px}
+.sc-verdict{display:inline-block;font-size:22px;font-weight:800;letter-spacing:.8px;padding:4px 14px;border-radius:8px;color:#fff;background:var(--muted)}
+.sc-verdict.harmful{background:var(--red)} .sc-verdict.safe{background:var(--green)}
+.sc-why{font-size:14px;color:var(--navy);margin-top:8px;font-weight:600}
+.sc-expl{font-size:13px;color:var(--text);margin-top:4px}
+.sc-scale{position:relative;display:grid;grid-template-columns:50% 50%;height:24px;margin:22px 0 8px;font-size:11px;font-weight:700}
+.sc-scale .z{display:flex;align-items:center;justify-content:center}
+.sc-scale .safe{background:var(--green-soft);color:var(--green);border-radius:8px 0 0 8px}
+.sc-scale .harm{background:var(--red-soft);color:var(--red);border-radius:0 8px 8px 0}
+.sc-pin{position:absolute;top:-6px;bottom:-6px;width:4px;margin-left:-2px;background:var(--navy);border-radius:2px}
+.sc-pin span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--navy);white-space:nowrap}
+.sc-h{font-size:15px;font-weight:700;color:var(--navy);margin:20px 0 6px}
+.sc-mods{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.sc-mods{grid-template-columns:1fr}}
+.sc-mod{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.sc-mod.vid{border-top:4px solid var(--purple)} .sc-mod.txt{border-top:4px solid #4f7fe0}
+.sc-mod-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.sc-mod-title{font-weight:700;color:var(--navy);font-size:14.5px}
+.sc-mod-val b{font-size:28px;color:var(--navy);font-variant-numeric:tabular-nums} .sc-mod-val span{color:var(--muted);font-size:13px}
+.sc-track{position:relative;height:12px;background:#e8e5f6;border-radius:999px;margin:14px 0 26px}
+.sc-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--purple-bar)}
+.sc-mod.txt .sc-fill{background:#8fb0ee} .sc-fill.hot,.sc-mod.txt .sc-fill.hot{background:#ef8a9a}
+.sc-mark{position:absolute;left:50%;top:-5px;bottom:-5px;width:2px;background:var(--navy)}
+.sc-mark span{position:absolute;top:21px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--navy);white-space:nowrap}
+.sc-kv{display:grid;grid-template-columns:130px 1fr;gap:4px 10px;font-size:12.5px;margin:0}
+.sc-kv dt{color:var(--muted)} .sc-kv dd{margin:0;color:var(--navy)}
+.sc-tags{margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sc-role{font-size:11px;font-weight:700;color:#5b3fd9;background:#ece7ff;border-radius:6px;padding:3px 8px}
+.sc-formula{font-family:Consolas,monospace;font-size:12.5px;background:#f5f4fb;border-radius:8px;padding:8px 12px;color:var(--navy)}
+.sc-steps{list-style:none;counter-reset:s;margin:10px 0 0;padding:0}
+.sc-steps li{counter-increment:s;display:grid;grid-template-columns:24px 92px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px dashed var(--line);font-size:13px}
+.sc-steps li::before{content:counter(s);width:22px;height:22px;border-radius:50%;background:#ece7ff;color:#5b3fd9;font-weight:700;font-size:11px;display:grid;place-items:center}
+.sc-steps span{color:var(--muted);font-weight:600} .sc-steps code{font-family:Consolas,monospace;color:var(--navy)}
+.sc-steps em{color:var(--muted);font-size:12px;font-style:normal}
+.sc-steps b.harmful{color:var(--red)} .sc-steps b.safe{color:var(--green)}
+.sc-rank{display:grid;grid-template-columns:1fr auto;gap:8px 18px;align-items:center;margin-top:16px;padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.sc-rank-num{font-size:40px;font-weight:800;color:var(--navy);line-height:1;font-variant-numeric:tabular-nums}
+.sc-rank-num span{font-size:16px;font-weight:600;color:var(--muted);margin-left:2px}
+.sc-rank-track{grid-column:1/-1;position:relative;height:10px;background:#e8e5f6;border-radius:999px}
+.sc-rank-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:#7b6fd6}
+.sc-norm{margin-top:12px;font-size:12.5px} .sc-norm summary{cursor:pointer;color:#5b3fd9;font-weight:600}
 .verdict-card.policy{background:var(--purple-soft)}
 .v-icon{width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.65);display:grid;place-items:center;flex:none;color:var(--green)}
 .verdict-card.harmful .v-icon{color:var(--red)}
