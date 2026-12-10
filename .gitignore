@@ -1,0 +1,119 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Model checkpoints & large binary assets
+model/checkpoints/*.pt
+model/checkpoints/*.pth
+harm_pattern_library/library.json
+
+# Dataset (too large for git)
+data/hateful_memes/
+data/synthetic_demo/
+
+# Weights & Biases
+wandb/
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Env files
+.env
+*.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# Temp
+*.tmp
+*.log
+
+# ---------------------------------------------------------------------------
+# Added 2026-12-09 for the public PolicyGuard AI repository
+# ---------------------------------------------------------------------------
+
+# Test / tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+
+# All model weights, checkpoints and training outputs (download/train locally)
+model/checkpoints/
+backups/
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.onnx
+*.npy
+*.npz
+*.pkl
+*.joblib
+
+# Datasets, extracted features and downloaded archives.
+# Everything under data/ is ignored except the Python source files.
+data/**
+!data/**/
+!data/**/*.py
+data/**/__pycache__/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.parquet
+*.jsonl
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.wav
+*.mp3
+
+# Generated result tables at the repository root (re-created by the scripts)
+/*.csv
+/baseline_results.txt
+/experiment_results.txt
+
+# Local backups made during development
+*.bak
+*.bak_*
+*_legacy_*
+README_legacy_*.md
+.gitignore_legacy_*
+
+# Secrets and credentials (never commit)
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+kaggle.json
+.netrc
+.huggingface/
+.kaggle/
+
+# OS / editor
+Thumbs.db
+desktop.ini
