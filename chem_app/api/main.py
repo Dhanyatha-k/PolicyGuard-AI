@@ -22,7 +22,15 @@ from fastapi.staticfiles import StaticFiles
 
 from chem_app import config
 from chem_app.decision import build_report
+from chem_app.fusion_display import build_fusion_display
 from chem_app.inference import registry
+from chem_app.prep_text_video.ocr_windows import run_ocr
+from chem_app.prep_text_video.text_video_fusion_v2 import fuse_v2
+from chem_app.review_score_v4 import compute_review_score  # option A: 70/30 ranking score, verdict from model decisions (user-approved 2026-12-10)
+
+# TEST HOOK (off by default): while this file exists, the text-model call raises, so the "text model failed"
+# path can be tested end to end without touching the model. Delete the file to return to normal.
+SIMULATE_TEXT_FAILURE_FLAG = os.path.join(config.REPO_ROOT, "chem_app", "SIMULATE_TEXT_MODEL_FAILURE.flag")
 
 app = FastAPI(title="CHEM Multimodal Policy Analyzer API", version="1.0")
 
@@ -116,6 +124,63 @@ def _run(model_name: str, fn, *args) -> Dict[str, Any]:
         raise APIError(500, "inference_error", f"{model_name} inference failed: {type(exc).__name__}: {exc}")
 
 
+def _video_text_fusion(text: str, vid_path: Optional[str], img_path: Optional[str],
+                       video_entry: Optional[Dict[str, Any]], work: str):
+    """Text branch (typed text and/or conditional OCR of the video) -> unified text model -> Fusion V2.
+    Video GAT has already run unchanged; its output is only read here."""
+    t0 = time.time()
+    sources: List[Dict[str, Any]] = []
+    if text and (vid_path or not img_path):
+        sources.append({"source": "typed", "status": "pending",
+                        "segments": [{"text": text, "start_s": None, "end_s": None}]})
+    if vid_path:
+        if config.OCR_ENABLED:
+            ocr = run_ocr(vid_path, work)
+            entry = {"source": "ocr", "status": "pending" if ocr["status"] == "analyzed" else ocr["status"],
+                     "segments": ocr["segments"], "details": ocr.get("details"), "error": ocr.get("error")}
+            if ocr["status"] == "failed":
+                print("OCR failed:", ocr.get("error"))
+            sources.append(entry)
+        else:
+            sources.append({"source": "ocr", "status": "disabled", "segments": []})
+    pending = [s for s in sources if s["status"] == "pending"]
+    if pending:
+        texts = [seg["text"] for s in pending for seg in s["segments"]]
+        try:
+            if os.path.exists(SIMULATE_TEXT_FAILURE_FLAG):
+                raise RuntimeError("simulated failure (test flag file SIMULATE_TEXT_MODEL_FAILURE.flag is present)")
+            outs = registry.TEXT_MODEL.predict(texts)
+            i = 0
+            for s in pending:
+                for seg in s["segments"]:
+                    seg["result"] = outs[i]
+                    i += 1
+                s["status"] = "analyzed"
+        except Exception as exc:
+            traceback.print_exc()
+            for s in pending:
+                s["status"], s["error"] = "failed", f"Text model failed: {type(exc).__name__}: {exc}"
+    if video_entry and video_entry.get("status") == "analyzed":
+        v_in = {"status": "analyzed", "result": video_entry["result"]}
+    elif video_entry:
+        v_in = {"status": "failed", "error": (video_entry.get("error") or {}).get("message", "Video GAT failed")}
+    else:
+        v_in = None
+    fusion = fuse_v2(v_in, sources)
+    analysed = [s for s in sources if s["status"] == "analyzed"]
+    entry = {"status": "analyzed" if analysed else ("error" if any(s["status"] == "failed" for s in sources)
+                                                     else "not_analyzed"),
+             "inputs": [s["source"] for s in sources],
+             "result": {"model": registry.TEXT_MODEL.name, "model_full_name": registry.TEXT_MODEL.full_name,
+                        "sources": sources, "seconds": round(time.time() - t0, 2)}}
+    if entry["status"] == "error":
+        entry["error"] = {"code": "text_branch_failed",
+                          "message": "; ".join(s.get("error") or "" for s in sources if s["status"] == "failed")}
+    elif entry["status"] == "not_analyzed":
+        entry["reason"] = "No text was available (no typed text, and no visible text found in the video)."
+    return fusion, entry
+
+
 # ---------------------------------------------------------------------------- routes
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
@@ -131,7 +196,7 @@ def models_status() -> Dict[str, Any]:
 def models_load() -> Dict[str, Any]:
     """Optional warm-up so the first analysis is not slow."""
     out = {}
-    for key, m in (("text_image", registry.ALIGN), ("video", registry.VIDEO_GAT)):
+    for key, m in (("text_image", registry.ALIGN), ("video", registry.VIDEO_GAT), ("text_model", registry.TEXT_MODEL)):
         try:
             m.load()
             out[key] = "loaded"
@@ -219,15 +284,31 @@ def analyze_multimodal(text: Optional[str] = Form(None), image: Optional[UploadF
         if has_aud:
             results["audio"] = {"status": "unavailable", "inputs": ["audio"], "reason": registry.AUDIO_STATUS["reason"]}
 
+        # Video and/or text-only -> OCR (conditional) + unified text model -> Fusion V2 (added 2026-12-09)
+        fusion = None
+        if config.VIDEO_TEXT_FUSION_ENABLED and (vid_path or (text and not img_path and config.TEXT_ONLY_USES_TEXT_MODEL)):
+            fusion, results["text"] = _video_text_fusion(text, vid_path, img_path, results.get("video"), work)
+
         report = build_report(text, submitted, results)  # single source of truth for the dashboard
+        if fusion is not None:
+            report["fusion"] = fusion
+            report["review_score"] = compute_review_score(fusion, results.get("text"))
+            report["display"] = build_fusion_display(fusion, results, submitted, text, report["review_score"])
+            report["verdict"] = fusion["outcome"]
+            report["policy_status"] = f"RISK: {fusion['risk_level']}"
+            report["triggered_by"] = fusion["contributing_modalities"]
+            report["decision_logic"] = ("Fusion V2 (provisional, not validated): Video GAT anomaly + text-model "
+                                        "categories combined by a fixed decision table; scores never averaged.")
+            report["categories_supported"] = bool(fusion["modalities"]["text"]["available"])
         return {"ok": True, "submitted": submitted, "results": results, "report": report,
                 "overall": {"verdict": report["verdict"], "policy_status": report["policy_status"],
                             "flagged_by": report["triggered_by"],
                             "models_run": [v["result"]["model"] for v in results.values() if v.get("status") == "analyzed"],
                             "rule": report["decision_logic"]},
-                "categories_supported": False,
-                "categories_note": "None of the connected models outputs policy categories, so no category "
-                                   "risk scores are shown.",
+                "categories_supported": bool(report.get("categories_supported")),
+                "categories_note": ("Categories come from the unified text model only (Video GAT and ALIGN output "
+                                    "no categories)." if report.get("categories_supported") else
+                                    "None of the models that ran outputs policy categories."),
                 "total_seconds": round(time.time() - t0, 2)}
     finally:
         shutil.rmtree(work, ignore_errors=True)
