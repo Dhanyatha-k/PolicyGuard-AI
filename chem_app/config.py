@@ -20,6 +20,22 @@ VIDEO_RESULTS_JSON = os.path.join(CKPT_DIR, "video_baseline_results.json")
 VIDEO_NUM_FRAMES = 16  # model/video_train.py NUM_FRAMES
 VIDEO_OUTPUT_FPS = 8   # model/video_train.py OUTPUT_FPS (temporary MJPG clip, as in training)
 
+# --- Text: EXISTING unified multi-task text model v2 (toxic-bert + roberta-base, 3 seeds). Read-only. ---
+TEXT_MODEL_DIR = r"E:\policy-guard-data\chem_text_unified_v1"
+TEXT_MODEL_CHECKPOINTS = [os.path.join(TEXT_MODEL_DIR, "checkpoints_v2",
+                                       f"unified_mlp_v2_toxic_bert+roberta_base_seed{s}.pt") for s in (42, 43, 44)]
+# ensemble thresholds chosen by the trainer on its inner-dev split (stored with its val predictions)
+TEXT_MODEL_THRESHOLDS = os.path.join(TEXT_MODEL_DIR, "predictions_v2", "unified_mlp_v2_toxic_bert+roberta_base_val.pt")
+
+# --- Video + text integration (added 2026-12-09, user-approved) ---
+VIDEO_TEXT_FUSION_ENABLED = True       # False -> video analysis behaves exactly as before (Video GAT only)
+OCR_ENABLED = True                     # conditional OCR with the Windows built-in engine (no install)
+OCR_SAMPLE_FPS = 1.0                   # frames per second read for OCR
+OCR_MAX_FRAMES = 120                   # cap so long videos stay fast on CPU
+OCR_MIN_CHARS = 4                      # a line needs at least this many letters/digits to count as text
+OCR_LOWERCASE = True                   # lowercase OCR text only (typed text is left as typed)
+TEXT_ONLY_USES_TEXT_MODEL = True       # text without image/video -> unified text model (was: not analysed)
+
 # --- System decision rules (chem_app/decision.py) ---
 # The capitalization "text policy rule" is ON HOLD (user, 2026-12-09). When False, the rule is skipped: ALIGN's
 # own prediction decides text + image, and text alone is not analysed. The code is kept so it can be re-enabled.
